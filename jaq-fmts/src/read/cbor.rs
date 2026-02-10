@@ -109,13 +109,19 @@ where
     })
 }
 
+/// Maximum number of elements to pre-allocate based on a declared CBOR size.
+/// The actual element count is still governed by `size`; this only caps the
+/// `with_capacity` hint so that an untrusted header cannot trigger a
+/// capacity overflow panic or excessive memory reservation.
+const MAX_PREALLOC: usize = 4096;
+
 fn with_size<R: Read, T>(
     size: Option<usize>,
     decoder: &mut Decoder<R>,
     f: impl Fn(Header, &mut Decoder<R>) -> Result<T, PError<R::Error>>,
 ) -> Result<Vec<T>, PError<R::Error>> {
     if let Some(size) = size {
-        let mut a = Vec::with_capacity(size);
+        let mut a = Vec::with_capacity(size.min(MAX_PREALLOC));
         for _ in 0..size {
             a.push(f(decoder.pull()?, decoder)?);
         }
@@ -136,7 +142,7 @@ fn parse_bytes<R: Read>(
     len: Option<usize>,
     decoder: &mut Decoder<R>,
 ) -> Result<Vec<u8>, Error<R::Error>> {
-    let mut b = len.map_or_else(Vec::new, Vec::with_capacity);
+    let mut b = len.map_or_else(Vec::new, |n| Vec::with_capacity(n.min(MAX_PREALLOC)));
     let mut segments = decoder.bytes(len);
     while let Some(mut segment) = segments.pull()? {
         let mut buffer = [0; 4096];
@@ -157,7 +163,7 @@ fn biguint<R: Read>(decoder: &mut Decoder<R>) -> Result<BigUint, Error<R::Error>
 fn parse<R: Read>(header: Header, decoder: &mut Decoder<R>) -> Result<Val, PError<R::Error>> {
     match header {
         Header::Text(len) => {
-            let mut s = len.map_or_else(String::new, String::with_capacity);
+            let mut s = len.map_or_else(String::new, |n| String::with_capacity(n.min(MAX_PREALLOC)));
             let mut segments = decoder.text(len);
             while let Some(mut segment) = segments.pull()? {
                 let mut buffer = [0; 4096];
