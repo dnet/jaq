@@ -30,6 +30,8 @@ pub enum Error {
     Lex(ScanError),
     /// Scalar value has been encountered with an invalid type, e.g. `!!null 1`
     Scalar(Cow<'static, str>, String, Span),
+    /// Alias references an undefined anchor
+    UnknownAlias(usize),
 }
 
 impl fmt::Display for Error {
@@ -43,6 +45,7 @@ impl fmt::Display for Error {
                 };
                 write!(f, "scalar \"{s}\" {msg} tag {tag} ({span})")
             }
+            Self::UnknownAlias(id) => write!(f, "alias references undefined anchor {id}"),
         }
     }
 }
@@ -73,8 +76,11 @@ impl<'input, T: Input> State<'input, T> {
         self.aliases[anchor_id - 1] = val;
     }
 
-    fn get_alias(&self, anchor_id: usize) -> Val {
-        self.aliases[anchor_id - 1].clone()
+    fn get_alias(&self, anchor_id: usize) -> Result<Val, Error> {
+        self.aliases
+            .get(anchor_id.wrapping_sub(1))
+            .cloned()
+            .ok_or(Error::UnknownAlias(anchor_id))
     }
 
     fn parse_doc(&mut self, ev: EventSpan) -> Result<Val, Error> {
@@ -128,7 +134,7 @@ impl<'input, T: Input> State<'input, T> {
                 let iter = core::iter::from_fn(|| self.parse_map_entry());
                 (Val::obj(iter.collect::<Result<_, _>>()?), anchor_id)
             }
-            (Event::Alias(anchor_id), _) => (self.get_alias(anchor_id), 0),
+            (Event::Alias(anchor_id), _) => (self.get_alias(anchor_id)?, 0),
             // SAFETY: these should never be returned by saphyr at this point
             (Event::Nothing | Event::SequenceEnd | Event::MappingEnd, _) => panic!(),
             (Event::DocumentStart(..) | Event::DocumentEnd, _) => panic!(),
