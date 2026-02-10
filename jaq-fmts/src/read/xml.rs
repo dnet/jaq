@@ -106,8 +106,9 @@ fn parse_children(tag: &Tag, tokens: &mut Tokenizer) -> Result<Vec<Val>, Error> 
 fn tac(tag: &Tag, tokens: &mut Tokenizer) -> Result<Val, Error> {
     let mut attrs = Vec::new();
     let children = loop {
-        // SAFETY: xmlparser returns an error instead of None
-        let tk = tokens.next().unwrap();
+        let Some(tk) = tokens.next() else {
+            return Err(Error::Unclosed(tag.tag_pos(tokens)));
+        };
         match tk? {
             Token::Attribute {
                 prefix,
